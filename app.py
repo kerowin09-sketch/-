@@ -12,7 +12,6 @@ DDAY = datetime(2027, 4, 11).date()
 def load_data():
     if os.path.exists(DB_FILE):
         df = pd.read_csv(DB_FILE)
-        # 인덱스가 유실되거나 꼬이지 않도록 정렬 상태 유지
         return df
     else: 
         return pd.DataFrame(columns=["일시", "이름", "거리(km)"])
@@ -25,11 +24,9 @@ def save_data(df):
 st.set_page_config(page_title="러닝 누적 마일리지", page_icon="🏃", layout="centered")
 st.title("🏃 러닝 누적 마일리지 기록기")
 
-# D-Day 및 진행률 게이지 시각화 (오늘을 시작일 0%로 세팅)
+# D-Day 및 진행률 게이지 시각화
 today = datetime.now().date()
 
-# 기준일 설정: 사용자가 요청한 대로 '오늘'을 시작일(0%)로 정의합니다.
-# 코드가 나중에 실행되더라도 생성 시점의 오늘 날짜가 기준점이 되도록 세팅합니다.
 if 'start_date' not in st.session_state:
     st.session_state['start_date'] = today
 
@@ -39,7 +36,6 @@ total_days = (DDAY - START_DATE).days
 elapsed_days = (today - START_DATE).days
 days_left = (DDAY - today).days
 
-# 진행률 계산 (0% ~ 100% 사이로 제한)
 if total_days > 0:
     progress_percent = min(max(float(elapsed_days) / total_days, 0.0), 1.0)
 else:
@@ -80,7 +76,10 @@ st.markdown("### 📊 누적 순위 및 기록 현황")
 if not df.empty:
     # 참가자별 누적 계산
     summary = df.groupby("이름")["거리(km)"].sum().reindex(PARTICIPANTS, fill_value=0.0).reset_index()
-    summary = summary.sort_values(by="거리(km)", ascending=False)
+    summary = summary.sort_values(by="거리(km)", ascending=False).reset_index(drop=True)
+    
+    # 인덱스를 1위, 2위, 3위, 4위 형태로 가공
+    summary.index = [f"{i+1}위" for i in summary.index]
 
     # 표 표시
     st.dataframe(summary.style.format({"거리(km)": "{:.1f} km"}), use_container_width=True)
@@ -103,23 +102,20 @@ if not df.empty:
     else:
         st.info(f"{filter_name}님의 기록이 아직 없습니다.")
 
-    # 3. 선택 기록 삭제 기능 (전체 내역 중 선택형 삭제)
+    # 3. 선택 기록 삭제 기능
     st.markdown("--- ")
     st.markdown("#### 🗑️ 잘못된 기록 선택 삭제")
     with st.expander("잘못 입력한 특정 기록 삭제하기"):
         st.warning("⚠️ 아래 목록에서 삭제하고 싶은 기록을 선택한 후 버튼을 누르세요. 삭제된 데이터는 복구할 수 없습니다.")
         
-        # 선택을 돕기 위해 고유 ID/인덱스를 포함한 포맷 목록 생성
         delete_options = []
         for idx, row in df.iterrows():
             delete_options.append(f"[{idx}] {row['일시']} | {row['이름']} | {row['거리(km)']}km")
         
-        # 역순으로 보여주어 최근 기록을 위쪽에서 쉽게 찾도록 구성
         selected_option = st.selectbox("삭제할 기록을 선택하세요", reversed(delete_options))
         
         if st.button("선택한 기록 영구 삭제"):
             if selected_option:
-                # 포맷에서 인덱스 번호 추출
                 target_idx = int(selected_option.split("]")[0].replace("[", ""))
                 df = df.drop(target_idx).reset_index(drop=True)
                 save_data(df)
