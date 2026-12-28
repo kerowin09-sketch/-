@@ -5,37 +5,53 @@ import os
 
 # 설정
 DB_FILE = "run_data.csv"
+START_DATE_FILE = "start_date.txt"
 PARTICIPANTS = ["PBS", "SEJ", "PMH", "PSY"]
 DDAY = datetime(2027, 4, 11).date()
 
-# 데이터 로드/초기화 함수
+# 1. 기준일(START_DATE) 영구 저장 및 로드 함수
+def get_start_date():
+    today = datetime.now().date()
+    if os.path.exists(START_DATE_FILE):
+        with open(START_DATE_FILE, "r") as f:
+            date_str = f.read().strip()
+            try:
+                return datetime.strptime(date_str, "%Y-%m-%d").date()
+            except ValueError:
+                pass
+    # 파일이 없거나 오류 발생 시 오늘 날짜로 기록 및 저장
+    with open(START_DATE_FILE, "w") as f:
+        f.write(str(today))
+    return today
+
+# 2. 데이터 로드/초기화 함수
 def load_data():
     if os.path.exists(DB_FILE):
-        df = pd.read_csv(DB_FILE)
-        return df
-    else: 
+        try:
+            return pd.read_csv(DB_FILE)
+        except Exception:
+            return pd.DataFrame(columns=["일시", "이름", "거리(km)"])
+    else:
         return pd.DataFrame(columns=["일시", "이름", "거리(km)"])
 
 # 데이터 저장 함수
 def save_data(df):
     df.to_csv(DB_FILE, index=False)
 
-# 메인 레이아웃
+# 메인 레이아웃 설정
 st.set_page_config(page_title="러닝 누적 마일리지", page_icon="🏃", layout="centered")
 st.title("🏃 러닝 누적 마일리지 기록기")
 
-# D-Day 및 진행률 게이지 시각화
+# 기준일 가져오기 (세션 재시작/날짜 변경 시에도 영구 보존)
+START_DATE = get_start_date()
 today = datetime.now().date()
 
-if 'start_date' not in st.session_state:
-    st.session_state['start_date'] = today
-
-START_DATE = st.session_state['start_date']
-
+# D-Day 및 진행률 게이지 계산
 total_days = (DDAY - START_DATE).days
 elapsed_days = (today - START_DATE).days
 days_left = (DDAY - today).days
 
+# 진행률 계산 (0.0 ~ 1.0 사이로 제한)
 if total_days > 0:
     progress_percent = min(max(float(elapsed_days) / total_days, 0.0), 1.0)
 else:
@@ -43,7 +59,7 @@ else:
 
 st.markdown(f"### 🏁 D-Day (2027년 4월 11일) 게이지")
 if days_left > 0:
-    st.write(f"🏃‍♂️ 목표일까지 **{days_left}일** 남았습니다! (진행률: {int(progress_percent * 100)}% - 기준일: {START_DATE})")
+    st.write(f"🏃‍♂️ 목표일까지 **{days_left}일** 남았습니다! (진행률: {int(progress_percent * 100)}% | 기준일: {START_DATE})")
     st.progress(progress_percent)
 elif days_left == 0:
     st.write("🎉 오늘이 최종 D-Day입니다! 마지막 힘을 내세요!")
@@ -77,8 +93,8 @@ if not df.empty:
     # 참가자별 누적 계산
     summary = df.groupby("이름")["거리(km)"].sum().reindex(PARTICIPANTS, fill_value=0.0).reset_index()
     summary = summary.sort_values(by="거리(km)", ascending=False).reset_index(drop=True)
-    
-    # 인덱스를 1위, 2위, 3위, 4위 형태로 가공
+
+    # 인덱스를 1위, 2위... 형태로 변경
     summary.index = [f"{i+1}위" for i in summary.index]
 
     # 표 표시
@@ -107,13 +123,13 @@ if not df.empty:
     st.markdown("#### 🗑️ 잘못된 기록 선택 삭제")
     with st.expander("잘못 입력한 특정 기록 삭제하기"):
         st.warning("⚠️ 아래 목록에서 삭제하고 싶은 기록을 선택한 후 버튼을 누르세요. 삭제된 데이터는 복구할 수 없습니다.")
-        
+
         delete_options = []
         for idx, row in df.iterrows():
             delete_options.append(f"[{idx}] {row['일시']} | {row['이름']} | {row['거리(km)']}km")
-        
+
         selected_option = st.selectbox("삭제할 기록을 선택하세요", reversed(delete_options))
-        
+
         if st.button("선택한 기록 영구 삭제"):
             if selected_option:
                 target_idx = int(selected_option.split("]")[0].replace("[", ""))
